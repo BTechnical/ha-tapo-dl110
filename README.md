@@ -49,6 +49,16 @@ Custom Home Assistant integration for TP-Link Tapo DL-series locks.
 
 Not available: who unlocked it (keypad user, key, app), the lock's event history, keypad codes and lock settings. The integration only reads lock state and battery.
 
+## Security
+
+- **TLS is always verified.** The TP-Link cloud login (which carries your account password) uses the normal public certificate checks. The control-key request goes to a host signed by TP-Link's private CA (`tp-link-CA`), so that root is bundled as `custom_components/tapo_dl100/tplink_ca.pem` and pinned; its SHA-256 fingerprint (`8B:54:F0:36:...:FD:EC:19`, see `TPLINK_CA_SHA256` in `api.py`) is checked every time it is loaded. Check it yourself with `openssl x509 -in tplink_ca.pem -noout -fingerprint -sha256`.
+- **The lock's replies are authenticated.** The local link to the lock is plain HTTP (the lock's own protocol), so every reply's MAC is verified and a tampered reply is rejected.
+- **Secrets stay out of logs and attributes.** Errors show an error code, the exception type and the host, never cloud payloads, tokens or URLs.
+- **Wrong credentials stop polling.** A rejected login starts Home Assistant's re-authentication flow instead of retrying, which could lock your TP-Link account.
+- **`tapo_dl100.probe_methods` is admin-only** and limited to a list of read-only methods (it cannot operate the lock or read its user list).
+- **Credentials** are stored in Home Assistant's config entry storage (`.storage/core.config_entries`), unencrypted, like every integration that needs a password. Use a TP-Link account dedicated to the lock if you can.
+- Unlocking has no PIN of its own. If you expose the lock to a voice assistant, require a PIN there.
+
 ## Testing
 
 Three levels, from no hardware to the real thing. All read credentials from a `.env` in the repo or its parent folder:
