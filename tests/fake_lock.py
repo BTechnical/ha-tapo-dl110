@@ -56,6 +56,10 @@ class FakeLock:
     login_error_code: int | None = None
     # Raise this from every post(), as aiohttp does on a network failure.
     raise_on_post: Exception | None = None
+    # Alter the encrypted reply in flight (what a LAN attacker could do).
+    tamper_response: bool = False
+    # Send a server proof that does not match the control key.
+    bad_server_proof: bool = False
     calls: list[Call] = field(default_factory=list)
 
     account_id: str = "1234567"
@@ -110,7 +114,10 @@ class FakeLock:
             if proof != sha(local, self._ck):
                 return 403, {}, b""
             self._local, self._remote = local, os.urandom(16)
-            return 200, {"Set-Cookie": f"{self._cookie}; Path=/"}, self._remote + sha(local, self._remote, self._lmk)
+            proof_out = sha(local, self._remote, self._lmk)
+            if self.bad_server_proof:
+                proof_out = bytes(32)
+            return 200, {"Set-Cookie": f"{self._cookie}; Path=/"}, self._remote + proof_out
         if parsed.path == "/app/handshake2":
             if headers.get("Cookie") != self._cookie or body != sha(self._remote, self._local, self._lmk):
                 return 403, {}, b""
@@ -140,7 +147,10 @@ class FakeLock:
         out = json.dumps({"error_code": 0, "result": {"responses": responses}}).encode()
         # The real lock puts a few bytes before the JSON (PROTOCOL.md 4.7).
         ct_out = AES.new(lsk, AES.MODE_CBC, iv).encrypt(pad(b"\x00\x00\x00\x01" + out))
-        return 200, {}, sha(ldk, seqb, ct_out) + ct_out
+        mac_out = sha(ldk, seqb, ct_out)
+        if self.tamper_response:
+            ct_out = ct_out[:-1] + bytes([ct_out[-1] ^ 0x01])
+        return 200, {}, mac_out + ct_out
 
     def _handle(self, r: dict[str, Any]) -> dict[str, Any]:
         if r["method"] == "getDeviceInfo":

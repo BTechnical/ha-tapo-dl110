@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -119,7 +120,13 @@ def _pkcs7_pad(data: bytes) -> bytes:
 
 
 def _pkcs7_unpad(data: bytes) -> bytes:
-    return data[: -data[-1]]
+    """Strip PKCS#7 padding, rejecting anything malformed."""
+    if not data or len(data) % 16:
+        raise DlklapError("Malformed response from lock (bad length)")
+    pad = data[-1]
+    if not 1 <= pad <= 16 or data[-pad:] != bytes([pad]) * pad:
+        raise DlklapError("Malformed response from lock (bad padding)")
+    return data[:-pad]
 
 
 def _aes_encrypt(key: bytes, iv: bytes, data: bytes) -> bytes:
@@ -235,6 +242,14 @@ class _Session:
         )
         if status != 200:
             raise DlklapError(f"/app/request HTTP {status} (seq={self._seq})")
+        # The lock authenticates its replies with the same MAC form as requests
+        # (PROTOCOL.md 4.7). Check it before decrypting, so a reply altered on
+        # the (plain HTTP) LAN, for example to fake "locked", is rejected.
+        if len(raw) < 48 or (len(raw) - 32) % 16:
+            raise DlklapError("Malformed response from lock (bad length)")
+        expected = _sha(self._ldk, seqb, raw[32:])
+        if not hmac.compare_digest(raw[:32], expected):
+            raise DlklapError("Response integrity check failed (bad MAC)")
         decrypted = _pkcs7_unpad(_aes_decrypt(self._lsk, iv, raw[32:]))
         return _extract_json(decrypted)
 
@@ -640,10 +655,12 @@ class DlklapApi:
         if not cookie_token:
             raise DlklapError("No TP_SESSIONID cookie on handshake1")
 
+        if len(hs1_raw) < 48:
+            raise DlklapError("handshake1 response too short")
         remote_random = hs1_raw[:16]
         server_proof = hs1_raw[16:48]
         expected_proof = _sha(local_random + remote_random + lmk)
-        if expected_proof != server_proof:
+        if not hmac.compare_digest(expected_proof, server_proof):
             raise DlklapError("handshake1 server proof mismatch")
 
         hs2_status, _, _ = await _post(

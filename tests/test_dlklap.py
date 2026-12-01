@@ -66,6 +66,28 @@ class Api(unittest.TestCase):
         self.assertEqual(lock.lock_status, 4)
 
 
+class ResponseIntegrity(unittest.TestCase):
+
+    def test_a_tampered_reply_is_rejected_not_believed(self) -> None:
+        lock = FakeLock(lock_status=1, tamper_response=True)
+        with self.assertRaises(api_mod.DlklapError) as ctx:
+            asyncio.run(make_api(lock).get_device_info())
+        self.assertIn("Response integrity check failed", str(ctx.exception.__cause__ or ctx.exception))
+
+    def test_a_server_proof_that_does_not_match_is_rejected(self) -> None:
+        lock = FakeLock(bad_server_proof=True)
+        with self.assertRaises(api_mod.DlklapError):
+            asyncio.run(make_api(lock).get_device_info())
+        self.assertEqual(lock.count("/app/handshake2"), 0)
+
+    def test_padding_is_validated(self) -> None:
+        unpad = api_mod._pkcs7_unpad
+        self.assertEqual(unpad(b"abc" + b"\x0d" * 13), b"abc")
+        for bad in (b"", b"x" * 15, b"x" * 15 + b"\x00", b"x" * 15 + b"\x11", b"x" * 14 + b"\x01\x02"):
+            with self.assertRaises(api_mod.DlklapError, msg=bad):
+                unpad(bad)
+
+
 class ProbeService(unittest.TestCase):
     """probe_methods may only send read-only methods to the lock."""
 
