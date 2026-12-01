@@ -9,12 +9,24 @@
           "cloud_password": "Cloud password",
           "poll_seconds": "Poll interval (seconds)"
         }
+      },
+      "reauth_confirm": {
+        "title": "Sign in to TP-Link again",
+        "description": "TP-Link rejected the saved login for {name}. Enter your TP-Link cloud username and password.",
+        "data": {
+          "cloud_username": "Cloud username",
+          "cloud_password": "Cloud password"
+        }
       }
     },
     "error": {
       "invalid_auth": "Invalid authentication",
       "cannot_connect": "Cannot connect",
       "unknown": "Unexpected error"
+    },
+    "abort": {
+      "reauth_successful": "Signed in again. The lock will reconnect.",
+      "already_configured": "This lock is already configured."
     }
   },
   "options": {

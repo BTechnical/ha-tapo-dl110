@@ -66,6 +66,24 @@ class Api(unittest.TestCase):
         self.assertEqual(lock.lock_status, 4)
 
 
+class BadCredentials(unittest.TestCase):
+
+    def test_a_rejected_login_is_not_retried_and_stays_an_auth_error(self) -> None:
+        lock = FakeLock(login_error_code=-20601)
+        with self.assertRaises(api_mod.DlklapAuthError):
+            asyncio.run(make_api(lock).get_device_info())
+        # One login attempt per poll, so a wrong password cannot hammer the
+        # TP-Link account into a lockout.
+        self.assertEqual(lock.count("wap.tplinkcloud.com"), 1)
+        self.assertEqual(lock.count("/app/"), 0)
+
+    def test_a_network_failure_is_not_an_auth_error(self) -> None:
+        lock = FakeLock(raise_on_post=aiohttp.ClientConnectionError("down"))
+        with self.assertRaises(api_mod.DlklapError) as ctx:
+            asyncio.run(make_api(lock).get_device_info())
+        self.assertNotIsInstance(ctx.exception, api_mod.DlklapAuthError)
+
+
 class ResponseIntegrity(unittest.TestCase):
 
     def test_a_tampered_reply_is_rejected_not_believed(self) -> None:

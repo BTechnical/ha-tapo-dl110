@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
@@ -86,6 +87,73 @@ class TapoDl100ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             }
         )
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+
+
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> FlowResult:
+        """Start re-authentication when TP-Link rejects the stored credentials."""
+        self._reauth_entry = self.hass.config_entries.async_get_entry(
+            self.context["entry_id"]
+        )
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Ask for the TP-Link account credentials again."""
+        entry = self._reauth_entry
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                session = async_get_clientsession(self.hass)
+                control_key_ssl = await self.hass.async_add_executor_job(
+                    build_control_key_ssl_context
+                )
+                api = DlklapApi(
+                    ip=entry.data[CONF_IP],
+                    cloud_username=user_input[CONF_CLOUD_USERNAME],
+                    cloud_password=user_input[CONF_CLOUD_PASSWORD],
+                    lock_name=entry.data[CONF_NAME],
+                    websession=session,
+                    logger=_LOGGER,
+                    control_key_ssl=control_key_ssl,
+                )
+                await api.get_device_info()
+            except DlklapAuthError:
+                errors["base"] = "invalid_auth"
+            except DlklapError:
+                errors["base"] = "cannot_connect"
+            except Exception:  # noqa: BLE001
+                errors["base"] = "unknown"
+            else:
+                new_data = {
+                    **entry.data,
+                    CONF_CLOUD_USERNAME: user_input[CONF_CLOUD_USERNAME],
+                    CONF_CLOUD_PASSWORD: user_input[CONF_CLOUD_PASSWORD],
+                }
+                if user_input[CONF_CLOUD_USERNAME] != entry.data.get(CONF_CLOUD_USERNAME):
+                    # Another account: the cached device id and terminal id
+                    # belong to the old one.
+                    new_data.pop("terminal_uuid", None)
+                    new_data.pop("device_id", None)
+                return self.async_update_reload_and_abort(
+                    entry, data=new_data, reason="reauth_successful"
+                )
+
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_CLOUD_USERNAME,
+                    default=entry.data.get(CONF_CLOUD_USERNAME, ""),
+                ): str,
+                vol.Required(CONF_CLOUD_PASSWORD): str,
+            }
+        )
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=schema,
+            errors=errors,
+            description_placeholders={"name": entry.data[CONF_NAME]},
+        )
 
 
 class TapoDl100OptionsFlow(config_entries.OptionsFlow):

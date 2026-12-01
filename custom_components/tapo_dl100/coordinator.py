@@ -6,10 +6,11 @@ import asyncio
 from datetime import datetime, timedelta
 
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import DeviceInfo, DlklapApi
+from .api import DeviceInfo, DlklapApi, DlklapAuthError
 from .logic import STATUS_NAMES, watch_for_relock
 from .const import (
     DOMAIN,
@@ -90,6 +91,11 @@ class Dl100Coordinator(DataUpdateCoordinator[DeviceInfo]):
     async def _async_update_data(self) -> DeviceInfo:
         try:
             info = await self.api.get_device_info()
+        except DlklapAuthError as err:
+            # Wrong or changed TP-Link credentials. Stop polling and ask the
+            # user to sign in again, instead of retrying logins on a timer,
+            # which can get the TP-Link account locked.
+            raise ConfigEntryAuthFailed(str(err)) from err
         except Exception as err:  # noqa: BLE001
             raise UpdateFailed(str(err)) from err
 
