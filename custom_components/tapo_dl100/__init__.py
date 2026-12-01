@@ -18,7 +18,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .api import DlklapApi
+from .api import DlklapApi, build_control_key_ssl_context
 from .const import (
     CONF_CLOUD_PASSWORD,
     CONF_CLOUD_USERNAME,
@@ -91,6 +91,8 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Tapo DL100 from a config entry."""
     session = async_get_clientsession(hass)
+    # Loads the pinned TP-Link CA from disk, so it runs off the event loop.
+    control_key_ssl = await hass.async_add_executor_job(build_control_key_ssl_context)
     api = DlklapApi(
         ip=entry.data[CONF_IP],
         cloud_username=entry.data[CONF_CLOUD_USERNAME],
@@ -100,6 +102,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         logger=_LOGGER,
         terminal_uuid=entry.data.get("terminal_uuid"),
         device_id=entry.data.get("device_id"),
+        control_key_ssl=control_key_ssl,
     )
     coordinator = Dl100Coordinator(
         hass=hass,

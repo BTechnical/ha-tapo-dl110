@@ -11,7 +11,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .api import DlklapApi, DlklapAuthError, DlklapError
+from .api import DlklapApi, DlklapAuthError, DlklapError, build_control_key_ssl_context
 from .const import (
     CONF_CLOUD_PASSWORD,
     CONF_CLOUD_USERNAME,
@@ -41,6 +41,9 @@ class TapoDl100ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             try:
                 session = async_get_clientsession(self.hass)
+                control_key_ssl = await self.hass.async_add_executor_job(
+                    build_control_key_ssl_context
+                )
                 api = DlklapApi(
                     ip=user_input[CONF_IP],
                     cloud_username=user_input[CONF_CLOUD_USERNAME],
@@ -48,6 +51,7 @@ class TapoDl100ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     lock_name=user_input[CONF_NAME],
                     websession=session,
                     logger=_LOGGER,
+                    control_key_ssl=control_key_ssl,
                 )
                 await api.get_device_info()
             except DlklapAuthError:
@@ -100,6 +104,9 @@ class TapoDl100OptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             try:
                 session = async_get_clientsession(self.hass)
+                control_key_ssl = await self.hass.async_add_executor_job(
+                    build_control_key_ssl_context
+                )
                 api = DlklapApi(
                     ip=user_input[CONF_IP],
                     cloud_username=user_input[CONF_CLOUD_USERNAME],
@@ -109,6 +116,7 @@ class TapoDl100OptionsFlow(config_entries.OptionsFlow):
                     logger=_LOGGER,
                     terminal_uuid=self._config_entry.data.get("terminal_uuid"),
                     device_id=self._config_entry.data.get("device_id"),
+                    control_key_ssl=control_key_ssl,
                 )
                 await api.get_device_info()
             except DlklapAuthError:

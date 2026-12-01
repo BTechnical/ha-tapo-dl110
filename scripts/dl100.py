@@ -79,6 +79,7 @@ async def main() -> None:
             lock_name=env.get("TAPO_LOCK_NAME", ""),
             websession=session,
             logger=logging.getLogger("dl100"),
+            control_key_ssl=api_mod.build_control_key_ssl_context(),
         )
 
         started = time.monotonic()

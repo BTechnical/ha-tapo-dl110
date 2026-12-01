@@ -8,8 +8,10 @@ import hashlib
 import json
 import logging
 import os
+import ssl
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -18,6 +20,29 @@ from Crypto.Cipher import AES
 
 
 Json = dict[str, Any]
+
+# Root of TP-Link's private CA ("tp-link-CA", valid 2018-2068). The
+# control-key host (*.tplinknbu.com) chains to it and public roots do not
+# trust it, so it is pinned here instead of turning verification off.
+# SHA-256 fingerprint of the certificate in tplink_ca.pem:
+TPLINK_CA_SHA256 = (
+    "8B:54:F0:36:4E:84:0F:B0:10:D5:17:32:47:25:F0:D3:02:45:D3:5B:45:F9:BE:4B:6E:50:B8:4F:03:FD:EC:19"
+)
+TPLINK_CA_FILE = Path(__file__).with_name("tplink_ca.pem")
+
+
+def build_control_key_ssl_context() -> ssl.SSLContext:
+    """Return a TLS context that trusts only TP-Link's private root.
+
+    Reads a file, so call it from an executor inside Home Assistant.
+    """
+    pem = TPLINK_CA_FILE.read_text(encoding="ascii")
+    der = ssl.PEM_cert_to_DER_cert(pem)
+    fingerprint = hashlib.sha256(der).hexdigest().upper()
+    expected = TPLINK_CA_SHA256.replace(":", "")
+    if fingerprint != expected:
+        raise DlklapError("Bundled TP-Link CA certificate does not match its pinned fingerprint")
+    return ssl.create_default_context(cadata=pem)
 
 
 class DlklapError(Exception):
@@ -157,7 +182,7 @@ async def _post(
     url: str,
     headers: dict[str, str],
     body: bytes | str,
-    ssl: bool | None = None,
+    ssl: ssl.SSLContext | None = None,
 ) -> tuple[int, aiohttp.typedefs.LooseHeaders, bytes]:
     kwargs: dict[str, Any] = {"headers": headers, "data": body}
     if ssl is not None:
@@ -179,19 +204,20 @@ class DlklapApi:
         logger: logging.Logger,
         terminal_uuid: str | None = None,
         device_id: str | None = None,
-        control_key_ssl_verify: bool = False,
+        control_key_ssl: ssl.SSLContext | None = None,
     ) -> None:
         self.ip = ip
         self.cloud_username = cloud_username
         self.cloud_password = cloud_password
         self.lock_name = lock_name
-        # TLS is verified on every cloud call except the control-key one.
-        # wap.tplinkcloud.com has a public certificate and receives the
-        # account password, so it is never sent unverified. The control-key
-        # host presents a TP-Link private CA that public roots do not trust
-        # (PROTOCOL.md section 11); it receives only the session token. The
-        # better fix is pinning TP-Link's CA, which is not done yet.
-        self.control_key_ssl_verify = control_key_ssl_verify
+        # TLS is verified on every cloud call. wap.tplinkcloud.com uses a
+        # public certificate. The control-key host presents a certificate
+        # from TP-Link's private CA (PROTOCOL.md section 11), so Home
+        # Assistant passes a context from build_control_key_ssl_context()
+        # that trusts only that pinned root. With no context given, the
+        # default (verifying) behaviour applies: certificate checks are
+        # never switched off.
+        self.control_key_ssl = control_key_ssl
         self.websession = websession
         self.log = logger
 
@@ -483,7 +509,7 @@ class DlklapApi:
                 body=json.dumps(
                     {"secret": secret, "random": random4.hex().upper()}
                 ),
-                ssl=self.control_key_ssl_verify,
+                ssl=self.control_key_ssl,
             )
             if ck_status != 200:
                 raise DlklapError(f"control-key HTTP {ck_status}")
