@@ -22,7 +22,8 @@
     "error": {
       "invalid_auth": "Invalid authentication",
       "cannot_connect": "Cannot connect",
-      "unknown": "Unexpected error"
+      "unknown": "Unexpected error",
+      "invalid_ip": "Enter the lock's IP address, for example 192.168.1.50"
     },
     "abort": {
       "reauth_successful": "Signed in again. The lock will reconnect.",
@@ -38,8 +39,17 @@
           "cloud_username": "Cloud username",
           "cloud_password": "Cloud password",
           "poll_seconds": "Poll interval (seconds)"
+        },
+        "data_description": {
+          "cloud_password": "Leave blank to keep the saved password."
         }
       }
+    },
+    "error": {
+      "invalid_auth": "Invalid authentication",
+      "cannot_connect": "Cannot connect",
+      "unknown": "Unexpected error",
+      "invalid_ip": "Enter the lock's IP address, for example 192.168.1.50"
     }
   },
   "services": {

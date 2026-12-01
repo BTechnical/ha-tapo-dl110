@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 from collections.abc import Mapping
 from typing import Any
@@ -11,6 +12,11 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_NAME
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import (
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 
 from .api import DlklapApi, DlklapAuthError, DlklapError, build_control_key_ssl_context
 from .const import (
@@ -23,6 +29,18 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+# Password fields are masked in the UI instead of shown as plain text.
+PASSWORD_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+
+
+def _valid_ip(value: str) -> bool:
+    """The lock is addressed by IP and the value is placed into a URL."""
+    try:
+        ipaddress.ip_address(value.strip())
+    except ValueError:
+        return False
+    return True
 
 
 class TapoDl100ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -39,7 +57,10 @@ class TapoDl100ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         errors: dict[str, str] = {}
-        if user_input is not None:
+        if user_input is not None and not _valid_ip(user_input[CONF_IP]):
+            errors[CONF_IP] = "invalid_ip"
+        elif user_input is not None:
+            user_input = {**user_input, CONF_IP: user_input[CONF_IP].strip()}
             try:
                 session = async_get_clientsession(self.hass)
                 control_key_ssl = await self.hass.async_add_executor_job(
@@ -80,7 +101,7 @@ class TapoDl100ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_NAME): str,
                 vol.Required(CONF_IP): str,
                 vol.Required(CONF_CLOUD_USERNAME): str,
-                vol.Required(CONF_CLOUD_PASSWORD): str,
+                vol.Required(CONF_CLOUD_PASSWORD): PASSWORD_SELECTOR,
                 vol.Optional(CONF_POLL_SECONDS, default=DEFAULT_POLL_SECONDS): vol.All(
                     vol.Coerce(int), vol.Range(min=5, max=3600)
                 ),
@@ -145,7 +166,7 @@ class TapoDl100ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     CONF_CLOUD_USERNAME,
                     default=entry.data.get(CONF_CLOUD_USERNAME, ""),
                 ): str,
-                vol.Required(CONF_CLOUD_PASSWORD): str,
+                vol.Required(CONF_CLOUD_PASSWORD): PASSWORD_SELECTOR,
             }
         )
         return self.async_show_form(
@@ -170,6 +191,14 @@ class TapoDl100OptionsFlow(config_entries.OptionsFlow):
         """Manage the options form."""
         errors: dict[str, str] = {}
         if user_input is not None:
+            user_input = {**user_input, CONF_IP: user_input[CONF_IP].strip()}
+            if not user_input.get(CONF_CLOUD_PASSWORD):
+                # Left blank: keep the saved password. It is never sent back
+                # to the browser to pre-fill the form.
+                user_input[CONF_CLOUD_PASSWORD] = self._current_value(CONF_CLOUD_PASSWORD)
+        if user_input is not None and not _valid_ip(user_input[CONF_IP]):
+            errors[CONF_IP] = "invalid_ip"
+        elif user_input is not None:
             try:
                 session = async_get_clientsession(self.hass)
                 control_key_ssl = await self.hass.async_add_executor_job(
@@ -237,10 +266,7 @@ class TapoDl100OptionsFlow(config_entries.OptionsFlow):
                     CONF_CLOUD_USERNAME,
                     default=self._current_value(CONF_CLOUD_USERNAME),
                 ): str,
-                vol.Required(
-                    CONF_CLOUD_PASSWORD,
-                    default=self._current_value(CONF_CLOUD_PASSWORD),
-                ): str,
+                vol.Optional(CONF_CLOUD_PASSWORD): PASSWORD_SELECTOR,
                 vol.Optional(
                     CONF_POLL_SECONDS,
                     default=self._config_entry.options.get(
