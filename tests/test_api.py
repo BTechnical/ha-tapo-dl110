@@ -15,6 +15,7 @@ for mod in [
     "homeassistant.exceptions",
     "homeassistant.helpers",
     "homeassistant.helpers.aiohttp_client",
+    "homeassistant.helpers.service",
     "homeassistant.helpers.update_coordinator",
     "homeassistant.util",
     "Crypto",

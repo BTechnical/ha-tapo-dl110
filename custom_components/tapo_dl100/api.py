@@ -158,6 +158,26 @@ def _extract_json(data: bytes) -> Json:
     raise DlklapError("No complete JSON object in response")
 
 
+# Read-only methods the probe_methods service may send to the lock. Anything
+# else is refused, so the service cannot be used to operate the lock or to
+# read the user list. Keep this to "get..." methods that return no secrets.
+PROBE_ALLOWED_METHODS = (
+    "getDeviceInfo",
+    "getComponentList",
+    "getDeviceRunningInfo",
+    "getLockStatus",
+    "getEventLog",
+    "getLockLog",
+    "getLogList",
+    "getDoorLockLog",
+    "getHistoryLog",
+    "getRecordList",
+    "getLockRecord",
+    "getUnlockRecord",
+    "getEventList",
+)
+
+
 @dataclass
 class DeviceInfo:
     """DL-series device state."""
@@ -356,7 +376,10 @@ class DlklapApi:
         await self._with_session(_do_call)
 
     async def call_methods(self, methods: list[str], batch_size: int = 4) -> dict[str, Json]:
-        """Call arbitrary methods and return each raw response, including errors."""
+        """Call read-only methods and return each raw response, including errors."""
+        refused = [m for m in methods if m not in PROBE_ALLOWED_METHODS]
+        if refused:
+            raise DlklapError(f"Method not allowed: {', '.join(map(str, refused))}")
 
         async def _do_call(session: _Session) -> dict[str, Json]:
             results: dict[str, Json] = {}

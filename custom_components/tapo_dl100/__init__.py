@@ -17,8 +17,9 @@ from homeassistant.core import (
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.service import async_register_admin_service
 
-from .api import DlklapApi, build_control_key_ssl_context
+from .api import PROBE_ALLOWED_METHODS, DlklapApi, build_control_key_ssl_context
 from .const import (
     CONF_CLOUD_PASSWORD,
     CONF_CLOUD_USERNAME,
@@ -33,26 +34,19 @@ from .coordinator import Dl100Coordinator
 
 _LOGGER = logging.getLogger(__name__)
 
-DEFAULT_PROBE_METHODS = [
-    "getComponentList",
-    "getDeviceRunningInfo",
-    "getUserList",
-    "getLockStatus",
-    "getEventLog",
-    "getLockLog",
-    "getLogList",
-    "getDoorLockLog",
-    "getHistoryLog",
-    "getRecordList",
-    "getLockRecord",
-    "getUnlockRecord",
-    "getEventList",
-]
+# The probe service is a discovery aid, so it is limited to read-only
+# methods: it cannot operate the lock, and it excludes getUserList. It is also
+# registered as an admin-only service.
+DEFAULT_PROBE_METHODS = [m for m in PROBE_ALLOWED_METHODS if m != "getDeviceInfo"]
 
 PROBE_SCHEMA = vol.Schema(
     {
         vol.Optional("entry_id"): cv.string,
-        vol.Optional("methods"): vol.All(cv.ensure_list, [cv.string]),
+        vol.Optional("methods"): vol.All(
+            cv.ensure_list,
+            [vol.In(PROBE_ALLOWED_METHODS)],
+            vol.Length(max=len(PROBE_ALLOWED_METHODS)),
+        ),
     }
 )
 
@@ -77,8 +71,7 @@ async def _async_probe_methods(call: ServiceCall) -> ServiceResponse:
         try:
             results = await api.call_methods(methods)
         except Exception as err:  # noqa: BLE001
-            raise HomeAssistantError(f"Probe failed for {target_id}: {err}") from err
-        _LOGGER.info("Tapo DL100 probe results for %s: %s", target_id, results)
+            raise HomeAssistantError(f"Probe failed for {target_id}: {err}") from None
         response[target_id] = results
     return response
 
@@ -136,7 +129,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "coordinator": coordinator,
     }
     if not hass.services.has_service(DOMAIN, SERVICE_PROBE_METHODS):
-        hass.services.async_register(
+        async_register_admin_service(
+            hass,
             DOMAIN,
             SERVICE_PROBE_METHODS,
             _async_probe_methods,

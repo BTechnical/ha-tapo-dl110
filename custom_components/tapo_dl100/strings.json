@@ -33,7 +33,7 @@
   "services": {
     "probe_methods": {
       "name": "Probe lock methods",
-      "description": "Calls a list of local DLKLAP methods on the lock and returns the raw responses. Use it to discover whether the lock exposes an event-log method.",
+      "description": "Calls a list of read-only local DLKLAP methods on the lock and returns the raw responses. Administrators only; other methods are refused.",
       "fields": {
         "entry_id": {
           "name": "Lock",
@@ -41,7 +41,7 @@
         },
         "methods": {
           "name": "Methods",
-          "description": "Method names to call. Defaults to known methods plus candidate event-log methods."
+          "description": "Read-only method names to call. Defaults to the read-only candidates for event-log methods."
         }
       }
     }

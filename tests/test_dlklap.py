@@ -66,6 +66,31 @@ class Api(unittest.TestCase):
         self.assertEqual(lock.lock_status, 4)
 
 
+class ProbeService(unittest.TestCase):
+    """probe_methods may only send read-only methods to the lock."""
+
+    def test_methods_that_operate_the_lock_or_list_users_are_refused(self) -> None:
+        for method in ("setLockStatus", "getUserList", "setDeviceInfo", "factoryReset"):
+            lock = FakeLock(lock_status=0)
+            with self.assertRaises(api_mod.DlklapError, msg=method):
+                asyncio.run(make_api(lock).call_methods([method]))
+            self.assertEqual(lock.lock_status, 0)
+            # Refused before any network traffic, not just before the lock acts.
+            self.assertEqual(lock.calls, [])
+
+    def test_one_bad_method_refuses_the_whole_batch(self) -> None:
+        lock = FakeLock()
+        with self.assertRaises(api_mod.DlklapError):
+            asyncio.run(make_api(lock).call_methods(["getComponentList", "setLockStatus"]))
+        self.assertEqual(lock.calls, [])
+
+    def test_read_only_methods_still_work(self) -> None:
+        lock = FakeLock()
+        out = asyncio.run(make_api(lock).call_methods(["getDeviceInfo", "getEventLog"]))
+        self.assertEqual(out["getDeviceInfo"]["error_code"], 0)
+        self.assertIn("getEventLog", out)
+
+
 class ErrorHygiene(unittest.TestCase):
     """Errors reach logs and entity attributes, so they must not carry secrets."""
 
