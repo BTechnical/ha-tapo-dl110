@@ -12,6 +12,8 @@ import logging
 import ssl
 import unittest
 
+import aiohttp
+
 from _load import load
 from fake_lock import FakeLock
 
@@ -62,6 +64,36 @@ class Api(unittest.TestCase):
         with self.assertRaises(api_mod.DlklapError):
             asyncio.run(make_api(lock).set_lock(True))
         self.assertEqual(lock.lock_status, 4)
+
+
+class ErrorHygiene(unittest.TestCase):
+    """Errors reach logs and entity attributes, so they must not carry secrets."""
+
+    def test_a_cloud_login_failure_shows_only_the_error_code(self) -> None:
+        lock = FakeLock(login_error_code=-20601)
+        api = make_api(lock)
+        with self.assertRaises(api_mod.DlklapAuthError) as ctx:
+            asyncio.run(api.get_device_info())
+        self.assertIn("-20601", str(ctx.exception))
+        self.assertNotIn("LEAKED-TOKEN", str(ctx.exception))
+        self.assertNotIn("LEAKED-TOKEN", api.last_connect_error or "")
+
+    def test_network_errors_do_not_echo_the_request_url(self) -> None:
+        url = "https://wap.tplinkcloud.com/?token=SECRETTOKEN"
+        lock = FakeLock(raise_on_post=aiohttp.ClientConnectionError(url))
+        api = make_api(lock)
+        with self.assertRaises(api_mod.DlklapError) as ctx:
+            asyncio.run(api.get_device_info())
+        self.assertNotIn("SECRETTOKEN", str(ctx.exception))
+        self.assertNotIn("SECRETTOKEN", api.last_connect_error or "")
+        self.assertIn("wap.tplinkcloud.com", str(ctx.exception))
+
+    def test_a_tls_failure_is_reported_as_one_without_details(self) -> None:
+        lock = FakeLock(raise_on_post=aiohttp.ClientSSLError(None, ssl.SSLError("bad cert")))
+        api = make_api(lock)
+        with self.assertRaises(api_mod.DlklapError) as ctx:
+            asyncio.run(api.get_device_info())
+        self.assertIn("TLS verification failed", str(ctx.exception))
 
 
 class TlsPolicy(unittest.TestCase):

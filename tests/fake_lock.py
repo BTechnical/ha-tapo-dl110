@@ -52,6 +52,10 @@ class FakeLock:
     # What the bolt does when setLockStatus arrives. None means it obeys;
     # a number means it ends up there instead (for example 4, jammed).
     command_result: int | None = None
+    # Make the cloud login fail with this error_code (a wrong password).
+    login_error_code: int | None = None
+    # Raise this from every post(), as aiohttp does on a network failure.
+    raise_on_post: Exception | None = None
     calls: list[Call] = field(default_factory=list)
 
     account_id: str = "1234567"
@@ -66,11 +70,16 @@ class FakeLock:
         self._cookie = "TP_SESSIONID=" + os.urandom(8).hex()
 
     # aiohttp.ClientSession.post stand-in
-    def post(self, url: str, headers: dict[str, str] | None = None, data: Any = None, ssl: Any = "default"):
+    def post(self, url: str, headers: dict[str, str] | None = None, data: Any = None, ssl: Any = "default", **_kwargs: Any):
         self.calls.append(Call(url=url, ssl=ssl))
+        if self.raise_on_post is not None:
+            raise self.raise_on_post
         body = data.encode() if isinstance(data, str) else data
         status, resp_headers, payload = self._route(url, headers or {}, body)
         return _Response(status, resp_headers, payload)
+
+    def count(self, fragment: str) -> int:
+        return sum(1 for c in self.calls if fragment in c.url)
 
     def ssl_for(self, fragment: str) -> list[Any]:
         return [c.ssl for c in self.calls if fragment in c.url]
@@ -79,6 +88,10 @@ class FakeLock:
         parsed = urlparse(url)
         if parsed.hostname == "wap.tplinkcloud.com":
             req = json.loads(body)
+            if req["method"] == "login" and self.login_error_code is not None:
+                # A body with a token-looking field, to prove it never reaches logs.
+                body = {"error_code": self.login_error_code, "msg": "Incorrect email or password", "result": {"token": "LEAKED-TOKEN"}}
+                return 200, {}, json.dumps(body).encode()
             if req["method"] == "login":
                 return 200, {}, json.dumps({"error_code": 0, "result": {"token": "TOKEN", "accountId": self.account_id}}).encode()
             if req["method"] == "getDeviceList":

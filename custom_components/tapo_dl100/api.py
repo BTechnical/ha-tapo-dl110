@@ -12,6 +12,7 @@ import ssl
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Any
 from uuid import uuid4
 
@@ -50,7 +51,48 @@ class DlklapError(Exception):
 
 
 class DlklapAuthError(DlklapError):
-    """Authentication error."""
+    """The TP-Link account rejected the login (wrong or changed credentials)."""
+
+
+class DlklapTokenError(DlklapError):
+    """The session token or control key was refused; log in again."""
+
+
+class DlklapConnectionError(DlklapError):
+    """A request failed on the network. `kind` is "ssl", "timeout" or "network".
+
+    Messages carry only the exception class and host. aiohttp's own messages
+    can include the full request URL, and the cloud getDeviceList URL carries
+    the session token, so they are never passed on.
+    """
+
+    def __init__(self, message: str, kind: str) -> None:
+        super().__init__(message)
+        self.kind = kind
+
+
+REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=20)
+# Module level: _post has a parameter named `ssl` that shadows the module.
+_SSL_ERRORS = (aiohttp.ClientSSLError, ssl.SSLError)
+
+
+def _error_code(payload: Any) -> Any:
+    """Return only the numeric error code of a cloud reply, never its body."""
+    if isinstance(payload, dict):
+        for key in ("error_code", "code"):
+            if payload.get(key) not in (None, 0, ""):
+                return payload[key]
+    return "unknown"
+
+
+def _parse_json(raw: bytes, what: str) -> Json:
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise DlklapError(f"{what}: response was not valid JSON") from None
+    if not isinstance(payload, dict):
+        raise DlklapError(f"{what}: unexpected response shape")
+    return payload
 
 
 def _decode_alias(raw_alias: str | None) -> str:
@@ -184,11 +226,23 @@ async def _post(
     body: bytes | str,
     ssl: ssl.SSLContext | None = None,
 ) -> tuple[int, aiohttp.typedefs.LooseHeaders, bytes]:
-    kwargs: dict[str, Any] = {"headers": headers, "data": body}
+    kwargs: dict[str, Any] = {"headers": headers, "data": body, "timeout": REQUEST_TIMEOUT}
     if ssl is not None:
         kwargs["ssl"] = ssl
-    async with websession.post(url, **kwargs) as response:
-        return response.status, response.headers, await response.read()
+    host = urlsplit(url).hostname or "host"
+    try:
+        async with websession.post(url, **kwargs) as response:
+            return response.status, response.headers, await response.read()
+    except asyncio.TimeoutError:
+        raise DlklapConnectionError(f"Timed out contacting {host}", "timeout") from None
+    except _SSL_ERRORS as err:
+        raise DlklapConnectionError(
+            f"TLS verification failed for {host} ({type(err).__name__})", "ssl"
+        ) from None
+    except aiohttp.ClientError as err:
+        raise DlklapConnectionError(
+            f"Network error contacting {host} ({type(err).__name__})", "network"
+        ) from None
 
 
 class DlklapApi:
@@ -231,35 +285,27 @@ class DlklapApi:
         self.last_success_at: str | None = None
 
     def _hint_for_error(self, err: Exception) -> str:
-        """Return actionable hint for known connection/auth/SSL failures."""
-        err_text = str(err).lower()
-        if isinstance(
-            err,
-            (
-                aiohttp.ClientConnectorSSLError,
-                aiohttp.ClientConnectorCertificateError,
-                aiohttp.ClientSSLError,
-            ),
-        ) or "ssl" in err_text:
+        """Return an actionable hint for known connection/auth/TLS failures."""
+        if isinstance(err, DlklapAuthError):
             return (
-                "SSL handshake failed while contacting TP-Link cloud endpoints. "
-                "Check outbound network filtering, DNS, and TLS interception."
+                "Authentication failed. Verify the TP-Link cloud username and "
+                "password in the integration."
             )
-        if isinstance(err, (aiohttp.ClientConnectionError, asyncio.TimeoutError)):
+        if isinstance(err, DlklapConnectionError):
+            if err.kind == "ssl":
+                return (
+                    "TLS verification failed. Check outbound network filtering and "
+                    "TLS interception; certificate checks are never disabled."
+                )
             return (
-                "Network request failed. Check internet/local connectivity, IP address, "
-                "and whether the lock/device is reachable."
+                "Network request failed. Check internet/local connectivity, the "
+                "lock IP address, and whether the lock is reachable."
             )
-        if isinstance(err, DlklapAuthError) or any(
-            token in err_text for token in ("login", "token", "control-key", "10000", "auth")
-        ):
-            return (
-                "Authentication failed. Verify cloud username/password, then reload "
-                "the integration to refresh token and identifiers."
-            )
+        if isinstance(err, DlklapTokenError):
+            return "The cloud session was refused; the integration will log in again."
         return (
-            "Unexpected service failure. Enable debug logs for this integration and "
-            "check Home Assistant logs for the full traceback."
+            "Unexpected service failure. Enable debug logs for this integration "
+            "and check the Home Assistant logs."
         )
 
     async def get_device_info(self) -> DeviceInfo:
@@ -291,7 +337,7 @@ class DlklapApi:
             )
             resp = response.get("result", {}).get("responses", [{}])[0]
             if resp.get("error_code") != 0:
-                raise DlklapError(f"setLockStatus failed: {response}")
+                raise DlklapError(f"setLockStatus failed (error_code={_error_code(resp)})")
 
             # Some battery-saving states can acknowledge the command before
             # the lock actually applies it. Verify final status explicitly.
@@ -345,6 +391,14 @@ class DlklapApi:
                         datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
                     )
                     return result
+                except DlklapAuthError as err:
+                    # Wrong credentials will not fix themselves, and retrying
+                    # a failed login risks locking the TP-Link account.
+                    self._session = None
+                    self._token = None
+                    self.last_connect_error = str(err)
+                    self.log.error("Tapo DL100: %s", self._hint_for_error(err))
+                    raise
                 except Exception as err:  # noqa: BLE001
                     last_err = err
                     self.last_connect_error = str(err)
@@ -352,13 +406,7 @@ class DlklapApi:
                     self.log.error("Tapo DL100 connection hint: %s", self._hint_for_error(err))
 
                     self._session = None
-                    err_text = str(err).lower()
-                    if (
-                        "login" in err_text
-                        or "token" in err_text
-                        or "control-key" in err_text
-                        or "10000" in err_text
-                    ):
+                    if isinstance(err, DlklapTokenError):
                         self._token = None
                     await asyncio.sleep(0.5)
             raise DlklapError(f"Session retries exhausted: {last_err}") from last_err
@@ -366,7 +414,7 @@ class DlklapApi:
     async def _ensure_identifiers(self) -> None:
         if not self.terminal_uuid:
             self.terminal_uuid = str(uuid4()).upper()
-            self.log.debug("Generated terminal_uuid: %s", self.terminal_uuid)
+            self.log.debug("Generated a new terminal id.")
         if self.device_id:
             return
 
@@ -379,9 +427,9 @@ class DlklapApi:
         )
         if status != 200:
             raise DlklapError(f"getDeviceList HTTP {status}")
-        payload = json.loads(raw.decode("utf-8"))
+        payload = _parse_json(raw, "getDeviceList")
         if payload.get("error_code") != 0:
-            raise DlklapError(f"getDeviceList failed: {payload}")
+            raise DlklapError(f"getDeviceList failed (error_code={_error_code(payload)})")
         devices = payload.get("result", {}).get("deviceList", [])
         dl_locks = [
             d
@@ -459,14 +507,19 @@ class DlklapApi:
             headers={"Content-Type": "application/json"},
             body=json.dumps(body),
         )
+        if status in (401, 403):
+            raise DlklapAuthError(f"login rejected (HTTP {status})")
         if status != 200:
-            raise DlklapAuthError(f"login HTTP {status}")
-        payload = json.loads(raw.decode("utf-8"))
+            raise DlklapError(f"login HTTP {status}")
+        payload = _parse_json(raw, "login")
         if payload.get("error_code") != 0:
-            raise DlklapAuthError(f"login failed: {payload}")
-        self._token = payload["result"]["token"]
-        self._account_id = str(payload["result"]["accountId"])
-        self.log.debug("TP-Link cloud login succeeded for '%s'.", self.cloud_username)
+            raise DlklapAuthError(f"login failed (error_code={_error_code(payload)})")
+        try:
+            self._token = payload["result"]["token"]
+            self._account_id = str(payload["result"]["accountId"])
+        except (KeyError, TypeError):
+            raise DlklapError("login: response is missing the token") from None
+        self.log.debug("TP-Link cloud login succeeded.")
 
     async def _handshake(self) -> _Session:
         if not self._account_id:
@@ -512,15 +565,21 @@ class DlklapApi:
                 ssl=self.control_key_ssl,
             )
             if ck_status != 200:
-                raise DlklapError(f"control-key HTTP {ck_status}")
-            ck_payload = json.loads(ck_raw.decode("utf-8"))
-            ck_code = int(
-                ck_payload.get("code")
-                or ck_payload.get("error_code")
-                or ck_payload.get("result", {}).get("code")
-                or 0
-            )
-            ck_obj = ck_payload.get("result") or ck_payload.get("data") or ck_payload
+                raise DlklapTokenError(f"control-key HTTP {ck_status}")
+            ck_payload = _parse_json(ck_raw, "control-key")
+            ck_result = ck_payload.get("result")
+            try:
+                ck_code = int(
+                    ck_payload.get("code")
+                    or ck_payload.get("error_code")
+                    or (ck_result.get("code") if isinstance(ck_result, dict) else 0)
+                    or 0
+                )
+            except (TypeError, ValueError):
+                ck_code = 0
+            ck_obj = ck_result or ck_payload.get("data") or ck_payload
+            if not isinstance(ck_obj, dict):
+                ck_obj = {}
             control_key = ck_obj.get("controlKey") or ck_obj.get("control_key")
             if control_key:
                 break
@@ -528,10 +587,10 @@ class DlklapApi:
                 self._token = None
                 await self._ensure_token()
                 continue
-            raise DlklapError(f"control-key missing: {ck_payload}")
+            raise DlklapTokenError(f"control-key missing (code={ck_code or _error_code(ck_payload)})")
 
         if not control_key:
-            raise DlklapError("control-key retry exhausted")
+            raise DlklapTokenError("control-key retry exhausted")
 
         control_key_bytes = control_key.upper().encode("ascii")
         lmk = _sha(control_key_bytes)
