@@ -1,4 +1,4 @@
-"""Coordinator for Tapo DL100 state."""
+"""Coordinator for Tapo DL110 state."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ PENDING_COMMAND_WINDOW = timedelta(seconds=60)
 
 
 class Dl100Coordinator(DataUpdateCoordinator[DeviceInfo]):
-    """Coordinate DL100 updates."""
+    """Coordinate DL110 updates."""
 
     def __init__(
         self,

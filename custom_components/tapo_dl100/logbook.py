@@ -1,4 +1,4 @@
-"""Logbook descriptions for Tapo DL100 events."""
+"""Logbook descriptions for Tapo DL110 events."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ def async_describe_events(
     hass: HomeAssistant,
     async_describe_event: Callable[[str, str, Callable[[Event], dict[str, str]]], None],
 ) -> None:
-    """Describe Tapo DL100 logbook events."""
+    """Describe Tapo DL110 logbook events."""
 
     @callback
     def async_describe_lock_event(event: Event) -> dict[str, str]:

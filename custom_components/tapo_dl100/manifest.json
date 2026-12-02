@@ -1,9 +1,10 @@
 {
   "domain": "tapo_dl100",
-  "name": "Tapo DL100",
+  "name": "Tapo DL110",
   "codeowners": [],
   "config_flow": true,
-  "documentation": "https://www.home-assistant.io/integrations/",
+  "documentation": "https://github.com/BTechnical/ha-tapo-dl110",
+  "issue_tracker": "https://github.com/BTechnical/ha-tapo-dl110/issues",
   "iot_class": "local_polling",
   "loggers": [
     "custom_components.tapo_dl100"
@@ -11,5 +12,5 @@
   "requirements": [
     "pycryptodome>=3.20.0"
   ],
-  "version": "0.1.0"
+  "version": "2026.12.1"
 }

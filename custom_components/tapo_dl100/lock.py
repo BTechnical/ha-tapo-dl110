@@ -1,4 +1,4 @@
-"""Lock platform for Tapo DL100."""
+"""Lock platform for Tapo DL110."""
 
 from __future__ import annotations
 
@@ -19,14 +19,14 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up DL100 lock entity."""
+    """Set up DL110 lock entity."""
     data = hass.data[DOMAIN][entry.entry_id]
     coordinator: Dl100Coordinator = data["coordinator"]
     async_add_entities([Dl100LockEntity(entry, coordinator)])
 
 
 class Dl100LockEntity(Dl100Entity, LockEntity):
-    """Representation of a Tapo DL100 lock."""
+    """Representation of a Tapo DL110 lock."""
 
     # The lock is the device's main feature, so it takes the device name.
     _attr_name = None

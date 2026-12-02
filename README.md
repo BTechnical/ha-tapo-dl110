@@ -1,36 +1,59 @@
-# Tapo DL-Series Home Assistant Integration
+# Tapo DL110 Home Assistant Integration
 
-Custom Home Assistant integration for TP-Link Tapo DL-series locks.
+Custom Home Assistant integration for the TP-Link Tapo DL110 smart lock. It is based on the DL100 protocol work (see Credits), so other DL-series locks that use the same protocol may work too; it has been tested on a DL110.
 
 ## Features
 
-- Adds supported DL-series locks as Home Assistant `lock` entities
+- Adds the lock as a Home Assistant `lock` entity, with jammed state and a fast re-check after an unlock so the auto-relock shows up in seconds
 - Adds a battery `sensor` entity for battery percentage
 - Supports lock and unlock actions
 - Polls lock status and battery information
-- Config flow setup from Home Assistant UI
+- Config flow setup from the Home Assistant UI, with re-authentication if TP-Link rejects the saved login
+- Redacted diagnostics download for bug reports
 
-## Installation (HACS Custom Repository)
+## Requirements
 
-1. Push this repository to GitHub.
-2. Create a release tag (for example `v0.1.0`).
-3. In Home Assistant, open HACS.
-4. Go to **HACS -> Menu -> Custom repositories**.
-5. Add your repository URL and choose **Integration** as category.
-6. Install **Tapo DL-Series** from HACS.
-7. Restart Home Assistant.
+- Home Assistant 2026.11 or newer for installation through the Marketplace. Older versions can use [manual installation](#manual-installation).
+- The lock and Home Assistant on the same network (the lock is controlled locally), and a TP-Link cloud account that owns the lock.
+
+## Installation (Marketplace)
+
+Since Home Assistant 2026.11 the community store is built in as the **Marketplace**; there is nothing separate to install. This repository is not in the Marketplace catalog, so you add it from its GitHub link.
+
+1. In Home Assistant, go to **Settings** > **Marketplace**.
+2. The first time, read the notice "Before you install from the Marketplace" and select **I understand the risks and agree**. Content in the Marketplace is community-made and is not tested, reviewed or supported by the Home Assistant project. Until you accept, installing is blocked.
+3. Select **Add from link** (upper right).
+4. Under **GitHub link**, enter `https://github.com/BTechnical/ha-tapo-dl110` (or `BTechnical/ha-tapo-dl110`) and select **Add**.
+   - The first time you add a repository, the Marketplace asks you to connect to GitHub: select **Continue**, open the link shown, enter the code, and approve on GitHub. Only public information is read.
+   - If a **Type** selector appears, choose **Integration** and select **Add** again.
+5. Open the repository's page in the Marketplace and select **Install**, then confirm the dialog that reminds you the content is not reviewed.
+6. The integration's setup page opens. If you close it, go to **Settings** > **Devices & services** > **Add integration** and search for **Tapo DL110**. If Home Assistant asks for a restart (see **Settings** > **System** > **Repairs**), restart it first.
+7. Enter:
+   - lock name
+   - lock local IP address
+   - TP-Link cloud username
+   - TP-Link cloud password
+
+### Updating
+
+Updates appear under **Settings** > **Updates** as an update entity for this repository. The version comes from the latest published GitHub release; release notes are the release description. Restart Home Assistant after updating. If the repository has no published release, the Marketplace installs the latest commit of the default branch and shows it by commit hash.
 
 ## Manual Installation
 
 1. Copy `custom_components/tapo_dl100` to your Home Assistant config directory under `custom_components`.
 2. Restart Home Assistant.
-3. Go to **Settings -> Devices & Services -> Add Integration**.
-4. Search for **Tapo DL100** (integration domain is `tapo_dl100` for compatibility).
-5. Enter:
-   - lock name
-   - lock local IP
-   - TP-Link cloud username
-   - TP-Link cloud password
+3. Go to **Settings** > **Devices & services** > **Add integration** and search for **Tapo DL110**. (The integration domain stays `tapo_dl100` so existing setups keep working.)
+4. Enter the same four values as above.
+
+## Publishing a release (maintainers)
+
+The Marketplace takes the version from the tag of the latest **published GitHub release** (a tag alone is not enough), and its documentation says to use the same version in `custom_components/tapo_dl100/manifest.json` as in the tag. To release:
+
+1. Set `version` in `manifest.json` (for example `2026.12.1`) and merge it to the default branch.
+2. On GitHub, create a release whose tag is that same version, add release notes, and publish it. Mark it as a pre-release to hide it from users who have not enabled pre-releases.
+3. Keep old releases: users can choose **Install another version** from the repository page.
+
+`hacs.json` must stay in the repository root; without it the Marketplace cannot update a custom repository.
 
 ## Notes
 

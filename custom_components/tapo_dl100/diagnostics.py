@@ -1,4 +1,4 @@
-"""Diagnostics download for Tapo DL100, with secrets and identifiers redacted.
+"""Diagnostics download for Tapo DL110, with secrets and identifiers redacted.
 
 The file a user downloads from the device page is usually attached to a public
 issue, so nothing that identifies the account, the home or the network may

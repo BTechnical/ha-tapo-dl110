@@ -1,5 +1,5 @@
 {
-  "name": "Tapo DL100",
+  "name": "Tapo DL110",
   "content_in_root": false,
   "domains": ["tapo_dl100"],
   "homeassistant": "2024.1.0",

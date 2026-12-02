@@ -1,4 +1,4 @@
-"""Unit tests for Tapo DL100 API and alias matching."""
+"""Unit tests for Tapo DL110 API and alias matching."""
 
 import os
 import sys

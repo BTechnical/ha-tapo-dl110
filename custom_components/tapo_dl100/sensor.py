@@ -1,4 +1,4 @@
-"""Sensor platform for Tapo DL100."""
+"""Sensor platform for Tapo DL110."""
 
 from __future__ import annotations
 
@@ -19,14 +19,14 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up DL100 battery sensor entity."""
+    """Set up DL110 battery sensor entity."""
     data = hass.data[DOMAIN][entry.entry_id]
     coordinator: Dl100Coordinator = data["coordinator"]
     async_add_entities([Dl100BatterySensor(entry, coordinator)])
 
 
 class Dl100BatterySensor(Dl100Entity, SensorEntity):
-    """Battery level sensor for a Tapo DL100 lock."""
+    """Battery level sensor for a Tapo DL110 lock."""
 
     # No name or translation key: with the battery device class and a device,
     # Home Assistant names it "<lock name> Battery" and picks a level icon.

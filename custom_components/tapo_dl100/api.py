@@ -489,13 +489,13 @@ class DlklapApi:
                     self._session = None
                     self._token = None
                     self.last_connect_error = str(err)
-                    self.log.error("Tapo DL100: %s", self._hint_for_error(err))
+                    self.log.error("Tapo DL110: %s", self._hint_for_error(err))
                     raise
                 except Exception as err:  # noqa: BLE001
                     last_err = err
                     self.last_connect_error = str(err)
                     self.log.warning("Session attempt %s failed: %s", attempt + 1, err)
-                    self.log.error("Tapo DL100 connection hint: %s", self._hint_for_error(err))
+                    self.log.error("Tapo DL110 connection hint: %s", self._hint_for_error(err))
 
                     self._session = None
                     if isinstance(err, DlklapTokenError):

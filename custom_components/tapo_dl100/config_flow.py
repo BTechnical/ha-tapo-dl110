@@ -1,4 +1,4 @@
-"""Config flow for Tapo DL100."""
+"""Config flow for Tapo DL110."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def _valid_ip(value: str) -> bool:
 
 
 class TapoDl100ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    """Handle a config flow for Tapo DL100."""
+    """Handle a config flow for Tapo DL110."""
 
     VERSION = 1
 
@@ -178,7 +178,7 @@ class TapoDl100ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class TapoDl100OptionsFlow(config_entries.OptionsFlow):
-    """Options flow to edit an existing Tapo DL100 entry."""
+    """Options flow to edit an existing Tapo DL110 entry."""
 
     def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
         self._config_entry = config_entry

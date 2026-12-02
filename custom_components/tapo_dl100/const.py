@@ -1,4 +1,4 @@
-"""Constants for the Tapo DL100 integration."""
+"""Constants for the Tapo DL110 integration."""
 
 DOMAIN = "tapo_dl100"
 PLATFORMS = ["lock", "sensor"]

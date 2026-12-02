@@ -1,4 +1,4 @@
-"""The Tapo DL100 integration."""
+"""The Tapo DL110 integration."""
 
 from __future__ import annotations
 
@@ -82,7 +82,7 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up Tapo DL100 from a config entry."""
+    """Set up Tapo DL110 from a config entry."""
     session = async_get_clientsession(hass)
     # Loads the pinned TP-Link CA from disk, so it runs off the event loop.
     control_key_ssl = await hass.async_add_executor_job(build_control_key_ssl_context)
