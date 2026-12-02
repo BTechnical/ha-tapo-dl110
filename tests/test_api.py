@@ -25,7 +25,7 @@ for mod in [
     sys.modules.setdefault(mod, MagicMock())
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-from custom_components.tapo_dl100.api import _decode_alias
+from custom_components.tapo_dl100.api import _decode_alias, match_lock
 
 
 class TestTapoDl100Api(unittest.TestCase):
@@ -50,7 +50,7 @@ class TestTapoDl100Api(unittest.TestCase):
         self.assertEqual(_decode_alias("   "), "")
 
     def test_multi_lock_matching_logic(self):
-        """Test matching logic with multiple locks."""
+        """The real match_lock() picks the right lock from several."""
         dl_locks = [
             {
                 "deviceId": "dev_front_123",
@@ -64,49 +64,30 @@ class TestTapoDl100Api(unittest.TestCase):
             },
         ]
 
-        def find_match(target_name: str, devices: list[dict]):
-            target = target_name.strip()
-            for d in devices:
-                raw_alias = str(d.get("alias") or "").strip()
-                decoded = _decode_alias(raw_alias)
-                dev_id = str(d.get("deviceId") or "").strip()
-                if (
-                    target.lower() == decoded.lower()
-                    or target == raw_alias
-                    or target == dev_id
-                ):
-                    return d
-            if len(devices) == 1:
-                return devices[0]
-            return None
+        def ids(name, devices=dl_locks):
+            match = match_lock(devices, name)
+            return match["deviceId"] if match else None
 
-        # Match by plain text
-        match_front = find_match("Front Door Lock", dl_locks)
-        self.assertIsNotNone(match_front)
-        self.assertEqual(match_front["deviceId"], "dev_front_123")
+        self.assertEqual(ids("Front Door Lock"), "dev_front_123")          # decoded alias
+        self.assertEqual(ids("front door lock"), "dev_front_123")          # case-insensitive
+        self.assertEqual(ids("  Back Door Lock  "), "dev_back_456")        # whitespace trimmed
+        self.assertEqual(ids("dev_front_123"), "dev_front_123")            # by deviceId
+        self.assertEqual(ids("RnJvbnQgRG9vciBMb2Nr"), "dev_front_123")     # raw base64
+        self.assertIsNone(ids("Garage Lock"))                              # no match, several locks
 
-        # Match by case-insensitive plain text
-        match_front_lower = find_match("front door lock", dl_locks)
-        self.assertIsNotNone(match_front_lower)
-        self.assertEqual(match_front_lower["deviceId"], "dev_front_123")
+    def test_single_lock_matches_whatever_the_name(self):
+        only = [{"deviceId": "dev_only", "deviceModel": "DL110", "alias": "RnJvbnQgRG9vciBMb2Nr"}]
+        self.assertEqual(match_lock(only, "Anything")["deviceId"], "dev_only")
 
-        # Match back door
-        match_back = find_match("Back Door Lock", dl_locks)
-        self.assertIsNotNone(match_back)
-        self.assertEqual(match_back["deviceId"], "dev_back_456")
+    def test_no_locks_matches_nothing(self):
+        self.assertIsNone(match_lock([], "Front Door Lock"))
 
-        # Match by deviceId
-        match_id = find_match("dev_front_123", dl_locks)
-        self.assertIsNotNone(match_id)
-        self.assertEqual(match_id["deviceId"], "dev_front_123")
-
-        # Match by raw base64 string
-        match_raw = find_match("RnJvbnQgRG9vciBMb2Nr", dl_locks)
-        self.assertIsNotNone(match_raw)
-        self.assertEqual(match_raw["deviceId"], "dev_front_123")
-
-        # Non-matching name returns None
-        self.assertIsNone(find_match("Garage Lock", dl_locks))
+    def test_a_named_match_beats_the_single_lock_fallback_only_when_it_exists(self):
+        one = [{"deviceId": "d1", "alias": "Front"}]
+        self.assertEqual(match_lock(one, "Front")["deviceId"], "d1")
+        two = one + [{"deviceId": "d2", "alias": "Back"}]
+        self.assertEqual(match_lock(two, "Back")["deviceId"], "d2")
+        self.assertIsNone(match_lock(two, "Nope"))
 
 
 if __name__ == "__main__":

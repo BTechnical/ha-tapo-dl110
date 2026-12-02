@@ -34,7 +34,7 @@ Custom Home Assistant integration for TP-Link Tapo DL-series locks.
 
 ## Notes
 
-- If your TP-Link account has multiple DL-series locks, the integration `name` must match the lock alias in the Tapo app exactly.
+- If your TP-Link account has multiple DL-series locks, the integration `name` must match the lock alias in the Tapo app exactly. If it does not match, the error only says how many locks the account has; enable debug logging for `custom_components.tapo_dl100` to list their names.
 - `lock_status` mapping:
   - `0` = locked
   - `1` = unlocked

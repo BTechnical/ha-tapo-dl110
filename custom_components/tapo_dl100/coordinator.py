@@ -11,7 +11,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api import DeviceInfo, DlklapApi, DlklapAuthError
-from .logic import STATUS_NAMES, watch_for_relock
+from .logic import STATUS_NAMES, describe_raw_diff, watch_for_relock
 from .const import (
     DOMAIN,
     EVENT_LOCK_CHANGED,
@@ -128,10 +128,11 @@ class Dl100Coordinator(DataUpdateCoordinator[DeviceInfo]):
         )
 
     def _log_raw_diff(self, old: dict, new: dict) -> None:
-        changed = {
-            key: (old.get(key), new.get(key))
-            for key in old.keys() | new.keys()
-            if old.get(key) != new.get(key)
-        }
-        if changed:
-            self.logger.debug("getDeviceInfo fields changed: %s", changed)
+        diff = describe_raw_diff(old, new)
+        if diff["values"] or diff["other_changed_fields"]:
+            # Values only for allow-listed fields; other fields by name only.
+            self.logger.debug(
+                "getDeviceInfo changed: %s; other changed fields (values not logged): %s",
+                diff["values"],
+                diff["other_changed_fields"],
+            )

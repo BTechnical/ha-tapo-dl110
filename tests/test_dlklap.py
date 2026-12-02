@@ -98,6 +98,93 @@ class SleepingLock(unittest.TestCase):
         self.assertEqual(lock.count("wap.tplinkcloud.com"), 2)
 
 
+class Redirects(unittest.TestCase):
+
+    def test_no_request_follows_redirects(self) -> None:
+        lock = FakeLock()
+        asyncio.run(make_api(lock).get_device_info())
+        self.assertTrue(lock.calls)
+        self.assertEqual({c.allow_redirects for c in lock.calls}, {False})
+
+    def test_a_redirect_is_an_error_not_followed(self) -> None:
+        lock = FakeLock(login_http_status=302)
+        with self.assertRaises(api_mod.DlklapError) as ctx:
+            asyncio.run(make_api(lock).get_device_info())
+        self.assertNotIsInstance(ctx.exception, api_mod.DlklapAuthError)
+        self.assertNotIn("evil.example", str(ctx.exception))
+
+
+class ErrorCodes(unittest.TestCase):
+
+    def test_only_real_numbers_are_reported(self) -> None:
+        code = api_mod._error_code
+        self.assertEqual(code({"error_code": -20601}), -20601)
+        self.assertEqual(code({"error_code": "-20601"}), -20601)
+        self.assertEqual(code({"code": 10000}), 10000)
+        self.assertEqual(code({"error_code": 0, "code": 5}), 5)
+
+    def test_text_objects_and_oversized_values_become_unknown(self) -> None:
+        code = api_mod._error_code
+        for bad in (
+            {"error_code": "token=SECRET123"},
+            {"error_code": "12 token=SECRET"},
+            {"error_code": {"token": "SECRET123"}},
+            {"error_code": ["SECRET123"]},
+            {"error_code": True},
+            {"error_code": 10**12},
+            {"error_code": "9" * 40},
+            {"error_code": None},
+            {},
+            "SECRET123",
+            None,
+        ):
+            self.assertEqual(code(bad), "unknown", msg=repr(bad))
+
+    def test_a_hostile_code_never_reaches_the_error_text(self) -> None:
+        lock = FakeLock(login_error_code="token=SECRET123")
+        with self.assertRaises(api_mod.DlklapAuthError) as ctx:
+            asyncio.run(make_api(lock).get_device_info())
+        self.assertNotIn("SECRET123", str(ctx.exception))
+        self.assertIn("unknown", str(ctx.exception))
+
+
+class LockDiscoveryPrivacy(unittest.TestCase):
+
+    def run_mismatch(self, lock: FakeLock):
+        api = api_mod.DlklapApi(
+            ip="192.0.2.10", cloud_username="user@example.com", cloud_password="pw",
+            lock_name="Garage", websession=lock, logger=logging.getLogger("disc"),
+        )
+        with self.assertLogs("disc", level="DEBUG") as logs:
+            with self.assertRaises(api_mod.DlklapError) as ctx:
+                asyncio.run(api.get_device_info())
+        return ctx.exception, logs, api
+
+    def test_lock_names_stay_out_of_the_error_and_the_attribute(self) -> None:
+        lock = FakeLock(aliases=("Front Door", "Back Door"))
+        err, logs, api = self.run_mismatch(lock)
+        visible = [str(err), api.last_connect_error or ""] + [
+            r.getMessage() for r in logs.records if r.levelno >= logging.INFO
+        ]
+        for text in visible:
+            self.assertNotIn("Front Door", text)
+            self.assertNotIn("Back Door", text)
+        self.assertIn("2", str(err))
+
+    def test_names_are_listed_only_at_debug_level(self) -> None:
+        lock = FakeLock(aliases=("Front Door", "Back Door"))
+        _, logs, _ = self.run_mismatch(lock)
+        debug = [r.getMessage() for r in logs.records if r.levelno == logging.DEBUG]
+        self.assertTrue(any("Front Door" in m and "Back Door" in m for m in debug))
+
+    def test_no_discovery_log_carries_raw_aliases_or_the_configured_name(self) -> None:
+        lock = FakeLock(aliases=("Front Door", "Back Door"))
+        _, logs, _ = self.run_mismatch(lock)
+        for record in logs.records:
+            if record.levelno >= logging.INFO:
+                self.assertNotIn("Garage", record.getMessage())
+
+
 class BadCredentials(unittest.TestCase):
 
     def test_a_rejected_login_is_not_retried_and_stays_an_auth_error(self) -> None:

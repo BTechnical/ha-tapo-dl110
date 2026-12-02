@@ -44,6 +44,7 @@ def unpad(data: bytes) -> bytes:
 class Call:
     url: str
     ssl: Any
+    allow_redirects: Any = "default"
 
 
 @dataclass
@@ -53,6 +54,10 @@ class FakeLock:
     # What the bolt does when setLockStatus arrives. None means it obeys;
     # a number means it ends up there instead (for example 4, jammed).
     command_result: int | None = None
+    # Aliases of the DL locks on the account, as the cloud returns them.
+    aliases: tuple[str, ...] = ("Front Door",)
+    # Answer the cloud login with this HTTP status instead of a normal reply.
+    login_http_status: int | None = None
     # Make the cloud login fail with this error_code (a wrong password).
     login_error_code: int | None = None
     # Raise this from every post(), as aiohttp does on a network failure.
@@ -78,7 +83,7 @@ class FakeLock:
 
     # aiohttp.ClientSession.post stand-in
     def post(self, url: str, headers: dict[str, str] | None = None, data: Any = None, ssl: Any = "default", **_kwargs: Any):
-        self.calls.append(Call(url=url, ssl=ssl))
+        self.calls.append(Call(url=url, ssl=ssl, allow_redirects=_kwargs.get("allow_redirects", "default")))
         if self.raise_on_post is not None:
             raise self.raise_on_post
         if "/app/handshake0" in url and self.wake_failures > 0:
@@ -98,6 +103,8 @@ class FakeLock:
         parsed = urlparse(url)
         if parsed.hostname == "wap.tplinkcloud.com":
             req = json.loads(body)
+            if req["method"] == "login" and self.login_http_status is not None:
+                return self.login_http_status, {"Location": "https://evil.example/"}, b""
             if req["method"] == "login" and self.login_error_code is not None:
                 # A body with a token-looking field, to prove it never reaches logs.
                 body = {"error_code": self.login_error_code, "msg": "Incorrect email or password", "result": {"token": "LEAKED-TOKEN"}}
@@ -105,7 +112,12 @@ class FakeLock:
             if req["method"] == "login":
                 return 200, {}, json.dumps({"error_code": 0, "result": {"token": "TOKEN", "accountId": self.account_id}}).encode()
             if req["method"] == "getDeviceList":
-                devices = [{"deviceModel": "DL100", "alias": "Front Door", "deviceId": self.device_id}]
+                devices = [
+                    {"deviceModel": "DL100", "alias": a, "deviceId": f"{self.device_id}{i}"}
+                    for i, a in enumerate(self.aliases)
+                ] if len(self.aliases) > 1 else [
+                    {"deviceModel": "DL100", "alias": self.aliases[0], "deviceId": self.device_id}
+                ]
                 return 200, {}, json.dumps({"error_code": 0, "result": {"deviceList": devices}}).encode()
         if parsed.path.endswith("/control-key"):
             req = json.loads(body)

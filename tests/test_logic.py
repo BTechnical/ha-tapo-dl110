@@ -73,6 +73,31 @@ class RelockWatch(unittest.TestCase):
 
 
 
+class RawDiff(unittest.TestCase):
+
+    OLD = {"lock_status": 0, "battery_percentage": 90, "ssid": "HomeWifi", "ip": "192.168.1.9", "latitude": 111}
+    NEW = {"lock_status": 1, "battery_percentage": 90, "ssid": "OtherWifi", "ip": "192.168.1.10", "latitude": 222}
+
+    def test_values_are_shown_only_for_safe_fields(self) -> None:
+        diff = logic.describe_raw_diff(self.OLD, self.NEW)
+        self.assertEqual(diff["values"], {"lock_status": (0, 1)})
+        text = repr(diff)
+        for secret in ("HomeWifi", "OtherWifi", "192.168", "111", "222"):
+            self.assertNotIn(secret, text)
+
+    def test_other_changed_fields_are_named_not_valued(self) -> None:
+        diff = logic.describe_raw_diff(self.OLD, self.NEW)
+        self.assertEqual(diff["other_changed_fields"], ["ip", "latitude", "ssid"])
+
+    def test_added_and_removed_fields_count_as_changes(self) -> None:
+        diff = logic.describe_raw_diff({"a": 1}, {"b": 2})
+        self.assertEqual(diff["other_changed_fields"], ["a", "b"])
+
+    def test_no_change_is_empty(self) -> None:
+        diff = logic.describe_raw_diff(self.OLD, dict(self.OLD))
+        self.assertEqual(diff, {"values": {}, "other_changed_fields": []})
+
+
 class DiagnosticsSummary(unittest.TestCase):
 
     RAW = {

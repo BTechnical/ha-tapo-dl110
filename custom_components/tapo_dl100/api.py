@@ -9,6 +9,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import ssl
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -84,12 +85,28 @@ LOCK_WAKE_RETRY_DELAYS = (1.5, 3.0)
 _SSL_ERRORS = (aiohttp.ClientSSLError, ssl.SSLError)
 
 
-def _error_code(payload: Any) -> Any:
-    """Return only the numeric error code of a cloud reply, never its body."""
+_NUMERIC_CODE = re.compile(r"-?\d{1,9}")
+
+
+def _error_code(payload: Any) -> int | str:
+    """Return the numeric error code of a cloud reply, or "unknown".
+
+    Only a real integer (or a string of digits) of sane size is accepted. A
+    reply that puts text or an object in the code field must not be able to
+    smuggle its content into an exception message, a log line or an entity
+    attribute.
+    """
     if isinstance(payload, dict):
         for key in ("error_code", "code"):
-            if payload.get(key) not in (None, 0, ""):
-                return payload[key]
+            value = payload.get(key)
+            if isinstance(value, bool):
+                continue
+            if isinstance(value, int) and value != 0 and abs(value) < 10**9:
+                return value
+            if isinstance(value, str) and _NUMERIC_CODE.fullmatch(value.strip()):
+                number = int(value.strip())
+                if number != 0:
+                    return number
     return "unknown"
 
 
@@ -101,6 +118,29 @@ def _parse_json(raw: bytes, what: str) -> Json:
     if not isinstance(payload, dict):
         raise DlklapError(f"{what}: unexpected response shape")
     return payload
+
+
+def match_lock(dl_locks: list[Json], lock_name: str) -> Json | None:
+    """Pick the configured lock from the account's DL-series devices.
+
+    Matches the decoded alias (case-insensitive), the raw alias or the
+    deviceId. An account with exactly one DL lock matches it regardless of
+    the name. Returns None when nothing matches.
+    """
+    target = lock_name.strip()
+    for d in dl_locks:
+        raw_alias = str(d.get("alias") or "").strip()
+        decoded = _decode_alias(raw_alias)
+        dev_id = str(d.get("deviceId") or "").strip()
+        if (
+            target.lower() == decoded.lower()
+            or target == raw_alias
+            or target == dev_id
+        ):
+            return d
+    if len(dl_locks) == 1:
+        return dl_locks[0]
+    return None
 
 
 def _decode_alias(raw_alias: str | None) -> str:
@@ -268,7 +308,14 @@ async def _post(
     body: bytes | str,
     ssl: ssl.SSLContext | None = None,
 ) -> tuple[int, aiohttp.typedefs.LooseHeaders, bytes]:
-    kwargs: dict[str, Any] = {"headers": headers, "data": body, "timeout": REQUEST_TIMEOUT}
+    # Never follow redirects: a redirect could carry the cookie or token
+    # headers to another host. A 3xx simply fails as an unexpected status.
+    kwargs: dict[str, Any] = {
+        "headers": headers,
+        "data": body,
+        "timeout": REQUEST_TIMEOUT,
+        "allow_redirects": False,
+    }
     if ssl is not None:
         kwargs["ssl"] = ssl
     host = urlsplit(url).hostname or "host"
@@ -481,16 +528,7 @@ class DlklapApi:
             for d in devices
             if str(d.get("deviceModel", "")).upper().startswith("DL")
         ]
-        found_aliases = [
-            f"'{_decode_alias(d.get('alias'))}' (raw: {d.get('alias')})"
-            for d in dl_locks
-        ]
-        self.log.debug(
-            "DL device discovery: requested lock alias='%s', found %s DL devices: %s",
-            self.lock_name,
-            len(dl_locks),
-            found_aliases,
-        )
+        self.log.debug("DL device discovery: found %s DL-series device(s).", len(dl_locks))
         if not dl_locks:
             self.log.error(
                 "No DL-series devices found on account after successful login. "
@@ -498,36 +536,24 @@ class DlklapApi:
             )
             raise DlklapError("No DL-series lock devices found on this TP-Link account")
 
-        # Match by decoded alias (case-insensitive), raw alias, or deviceId
-        target = self.lock_name.strip()
-        match = None
-        for d in dl_locks:
-            raw_alias = str(d.get("alias") or "").strip()
-            decoded = _decode_alias(raw_alias)
-            dev_id = str(d.get("deviceId") or "").strip()
-            if (
-                target.lower() == decoded.lower()
-                or target == raw_alias
-                or target == dev_id
-            ):
-                match = d
-                break
-
-        # Fallback to single lock if only 1 device on account
-        if not match and len(dl_locks) == 1:
-            match = dl_locks[0]
-
+        match = match_lock(dl_locks, self.lock_name)
         if not match:
-            aliases = ", ".join(f"'{_decode_alias(d.get('alias'))}'" for d in dl_locks)
+            # Lock names are the user's own data and can end up in public bug
+            # reports, so the always-on error and the exception (which becomes
+            # an entity attribute) carry only a count. The names are listed at
+            # debug level, where the user asked for detail.
             self.log.error(
-                "Lock alias mismatch: configured name='%s', available DL aliases=[%s]. "
-                "Update integration name to match the Tapo app alias exactly.",
-                self.lock_name,
-                aliases,
+                "None of the %s DL-series locks on this account matches the "
+                "configured name. Set the name to match the Tapo app name exactly "
+                "(enable debug logging for this integration to list the names).",
+                len(dl_locks),
+            )
+            self.log.debug(
+                "Available lock names: %s",
+                [_decode_alias(d.get("alias")) for d in dl_locks],
             )
             raise DlklapError(
-                f"Multiple DL-series lock devices found ({aliases}). "
-                "Set name to match alias in Tapo app exactly."
+                f"No DL-series lock matches the configured name ({len(dl_locks)} on this account)"
             )
         self.device_id = match["deviceId"]
 
@@ -649,7 +675,9 @@ class DlklapApi:
                 self._token = None
                 await self._ensure_token()
                 continue
-            raise DlklapTokenError(f"control-key missing (code={ck_code or _error_code(ck_payload)})")
+            raise DlklapTokenError(
+                f"control-key missing (code={_error_code({'code': ck_code}) if ck_code else _error_code(ck_payload)})"
+            )
 
         if not control_key:
             raise DlklapTokenError("control-key retry exhausted")

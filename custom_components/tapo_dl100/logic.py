@@ -101,6 +101,25 @@ SAFE_DEVICE_INFO_KEYS = (
 )
 
 
+def describe_raw_diff(old: dict, new: dict) -> dict:
+    """Describe what changed between two getDeviceInfo replies, safely.
+
+    Values are shown only for allow-listed fields. For every other changed
+    field only its name is reported, because the reply carries the Wi-Fi name,
+    IP, MAC, coordinates and similar identifiers that must not reach logs.
+    """
+
+    changed = [key for key in old.keys() | new.keys() if old.get(key) != new.get(key)]
+    return {
+        "values": {
+            key: (old.get(key), new.get(key))
+            for key in SAFE_DEVICE_INFO_KEYS
+            if key in changed
+        },
+        "other_changed_fields": sorted(k for k in changed if k not in SAFE_DEVICE_INFO_KEYS),
+    }
+
+
 def summarize_device_info(raw: dict) -> dict:
     """Return only allow-listed fields, plus the names of the others.
 
