@@ -73,7 +73,7 @@ TAPO_LOCK_NAME=Front Door   # optional, must match the Tapo app name if the acco
 
 1. **Offline**, no lock or cloud needed: `scripts/test.sh`. Runs the status mapping, the relock watch, and `api.py` against an in-memory fake lock that checks every handshake step, plus the jam cases and the TLS rule (login verified, only control-key unverified).
 2. **Real lock, no Home Assistant**: `scripts/live.sh info | lock | unlock | watch`. `unlock` unlocks the door and then runs the same relock watch Home Assistant uses, printing each poll.
-3. **Real lock in a throwaway Home Assistant**: `dev/up.sh` starts HA in Docker on http://localhost:8123 (user `dev`, password `devdevdev`) with this integration mounted and the lock already added. `dev/down.sh` removes it. Code changes need a container restart (`docker restart tapo-dl100-dev-ha`).
+3. **Real lock in a throwaway Home Assistant**: `dev/up.sh` starts HA in Docker on http://127.0.0.1:8123 (loopback only; user `dev`, random password saved in `dev/config/.dev_password`) with this integration mounted and the lock already added. It can operate your real lock, so don't expose that port. `dev/down.sh` removes it. Code changes need a container restart (`docker restart tapo-dl100-dev-ha`).
 
 Needs `uv` and Docker. The jammed state cannot be produced on a real lock on demand, so it is covered by level 1 only.
 
