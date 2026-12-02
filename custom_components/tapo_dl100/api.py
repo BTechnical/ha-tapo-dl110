@@ -73,6 +73,13 @@ class DlklapConnectionError(DlklapError):
 
 
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=20)
+
+# The lock sleeps its Wi-Fi radio between uses, and the first request after a
+# sleep can fail while it wakes. Retry that first contact a couple of times
+# with a growing pause before giving up. Only the local handshake0 call does
+# this; cloud calls are never repeated this way, so a wrong password cannot
+# turn into a burst of logins.
+LOCK_WAKE_RETRY_DELAYS = (1.5, 3.0)
 # Module level: _post has a parameter named `ssl` that shadows the module.
 _SSL_ERRORS = (aiohttp.ClientSSLError, ssl.SSLError)
 
@@ -559,6 +566,24 @@ class DlklapApi:
             raise DlklapError("login: response is missing the token") from None
         self.log.debug("TP-Link cloud login succeeded.")
 
+    async def _post_to_lock_with_wake(
+        self, url: str, headers: dict[str, str], body: bytes
+    ) -> tuple[int, aiohttp.typedefs.LooseHeaders, bytes]:
+        """First contact with the lock, tolerating a lock that is still waking."""
+        for delay in (*LOCK_WAKE_RETRY_DELAYS, None):
+            try:
+                return await _post(self.websession, url, headers=headers, body=body)
+            except DlklapConnectionError as err:
+                if delay is None:
+                    raise
+                self.log.debug(
+                    "Lock did not answer (%s); it may be waking up. Retrying in %.1fs",
+                    err.kind,
+                    delay,
+                )
+                await asyncio.sleep(delay)
+        raise AssertionError("unreachable")
+
     async def _handshake(self) -> _Session:
         if not self._account_id:
             await self._ensure_token()
@@ -572,8 +597,7 @@ class DlklapApi:
             random4 = os.urandom(4)
             digest = _sha((random4.hex() + self._account_id).upper().encode("ascii"))
             hs0_body = digest[:32] + b"\x00"
-            hs0_status, _, hs0_raw = await _post(
-                self.websession,
+            hs0_status, _, hs0_raw = await self._post_to_lock_with_wake(
                 f"{base}/app/handshake0",
                 headers=local_headers,
                 body=hs0_body,

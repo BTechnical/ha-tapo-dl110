@@ -66,6 +66,38 @@ class Api(unittest.TestCase):
         self.assertEqual(lock.lock_status, 4)
 
 
+class SleepingLock(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self._delays = api_mod.LOCK_WAKE_RETRY_DELAYS
+        api_mod.LOCK_WAKE_RETRY_DELAYS = (0, 0)
+
+    def tearDown(self) -> None:
+        api_mod.LOCK_WAKE_RETRY_DELAYS = self._delays
+
+    def test_a_lock_that_wakes_on_the_third_try_connects_in_one_session_attempt(self) -> None:
+        lock = FakeLock(wake_failures=2)
+        info = asyncio.run(make_api(lock).get_device_info())
+        self.assertEqual(info.lock_status, 0)
+        self.assertEqual(lock.count("/app/handshake0"), 3)
+        # No extra cloud logins were made to get there.
+        self.assertEqual(lock.count("wap.tplinkcloud.com"), 2)  # login + device list
+
+    def test_a_lock_that_never_answers_still_fails_clearly(self) -> None:
+        lock = FakeLock(wake_failures=1000)
+        with self.assertRaises(api_mod.DlklapError) as ctx:
+            asyncio.run(make_api(lock).get_device_info())
+        self.assertIn("Network error contacting", str(ctx.exception))
+        self.assertEqual(lock.count("wap.tplinkcloud.com"), 2)  # login + device list, once
+
+    def test_cloud_failures_are_not_retried_this_way(self) -> None:
+        lock = FakeLock(raise_on_post=aiohttp.ClientConnectionError("down"))
+        with self.assertRaises(api_mod.DlklapError):
+            asyncio.run(make_api(lock).get_device_info())
+        # Two session attempts, one cloud call each: no wake retries on the cloud.
+        self.assertEqual(lock.count("wap.tplinkcloud.com"), 2)
+
+
 class BadCredentials(unittest.TestCase):
 
     def test_a_rejected_login_is_not_retried_and_stays_an_auth_error(self) -> None:

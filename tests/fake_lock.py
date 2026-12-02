@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+import aiohttp
 from Crypto.Cipher import AES
 from multidict import CIMultiDict
 
@@ -56,6 +57,8 @@ class FakeLock:
     login_error_code: int | None = None
     # Raise this from every post(), as aiohttp does on a network failure.
     raise_on_post: Exception | None = None
+    # The first N requests to the lock fail to connect, as when it is asleep.
+    wake_failures: int = 0
     # Alter the encrypted reply in flight (what a LAN attacker could do).
     tamper_response: bool = False
     # Send a server proof that does not match the control key.
@@ -78,6 +81,9 @@ class FakeLock:
         self.calls.append(Call(url=url, ssl=ssl))
         if self.raise_on_post is not None:
             raise self.raise_on_post
+        if "/app/handshake0" in url and self.wake_failures > 0:
+            self.wake_failures -= 1
+            raise aiohttp.ClientConnectionError("lock asleep")
         body = data.encode() if isinstance(data, str) else data
         status, resp_headers, payload = self._route(url, headers or {}, body)
         return _Response(status, resp_headers, payload)
