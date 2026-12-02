@@ -81,3 +81,34 @@ async def watch_for_relock(
         if status == STATUS_LOCKED or is_jammed(status):
             break
     return polls
+
+
+# Fields of the lock's getDeviceInfo reply that are safe to share in a bug
+# report. Everything else is left out: the reply also carries the Wi-Fi name,
+# the lock's nickname and IP, its MAC and device ids, coordinates, region and
+# time zone offset.
+SAFE_DEVICE_INFO_KEYS = (
+    "model",
+    "type",
+    "fw_ver",
+    "hw_ver",
+    "lock_status",
+    "battery_percentage",
+    "at_low_battery",
+    "rssi",
+    "signal_level",
+    "wifi_mode_status",
+)
+
+
+def summarize_device_info(raw: dict) -> dict:
+    """Return only allow-listed fields, plus the names of the others.
+
+    Key names (not values) of the fields left out are listed, so a developer
+    can still see what the firmware reports.
+    """
+
+    summary = {key: raw[key] for key in SAFE_DEVICE_INFO_KEYS if key in raw}
+    summary["lock_status_name"] = status_name(raw.get("lock_status"))
+    summary["other_field_names"] = sorted(k for k in raw if k not in SAFE_DEVICE_INFO_KEYS)
+    return summary

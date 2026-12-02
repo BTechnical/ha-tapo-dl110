@@ -72,5 +72,35 @@ class RelockWatch(unittest.TestCase):
         self.assertEqual(polls, 2)
 
 
+
+class DiagnosticsSummary(unittest.TestCase):
+
+    RAW = {
+        "model": "DL110", "fw_ver": "1.0.13", "hw_ver": "2.0", "type": "SMART.TAPOLOCK",
+        "lock_status": 1, "battery_percentage": 100, "at_low_battery": False, "rssi": -34,
+        "mac": "EC-B9-31-F8-4C-A1", "ssid": "HomeWifi", "nickname": "Front Door",
+        "ip": "192.168.7.111", "latitude": 123456, "longitude": -654321,
+        "device_id": "8047F193", "region": "America/Chicago", "avatar": "door",
+        "brand_new_field": "unreviewed",
+    }
+
+    def test_only_allow_listed_values_survive(self) -> None:
+        summary = logic.summarize_device_info(self.RAW)
+        text = repr(summary)
+        for secret in ("EC-B9", "HomeWifi", "Front Door", "192.168", "123456", "8047F193", "Chicago", "unreviewed"):
+            self.assertNotIn(secret, text)
+        self.assertEqual(summary["model"], "DL110")
+        self.assertEqual(summary["battery_percentage"], 100)
+        self.assertEqual(summary["lock_status_name"], "unlocked")
+
+    def test_names_of_left_out_fields_are_listed_without_values(self) -> None:
+        summary = logic.summarize_device_info(self.RAW)
+        self.assertIn("brand_new_field", summary["other_field_names"])
+        self.assertIn("ssid", summary["other_field_names"])
+
+    def test_empty_reply_is_fine(self) -> None:
+        self.assertEqual(logic.summarize_device_info({})["other_field_names"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

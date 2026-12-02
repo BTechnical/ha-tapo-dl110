@@ -56,6 +56,7 @@ Not available: who unlocked it (keypad user, key, app), the lock's event history
 - **Secrets stay out of logs and attributes.** Errors show an error code, the exception type and the host, never cloud payloads, tokens or URLs.
 - **Wrong credentials stop polling.** A rejected login starts Home Assistant's re-authentication flow instead of retrying, which could lock your TP-Link account.
 - **`tapo_dl100.probe_methods` is admin-only** and limited to a list of read-only methods (it cannot operate the lock or read its user list).
+- **Diagnostics are redacted.** Download them from the device page (**Download diagnostics**). The account name and password, lock name, IP, device and terminal ids, MAC, Wi-Fi name, location and region are left out. The lock's reply is filtered with an allow list, so new firmware fields stay out until reviewed.
 - **Credentials** are stored in Home Assistant's config entry storage (`.storage/core.config_entries`), unencrypted, like every integration that needs a password. Use a TP-Link account dedicated to the lock if you can.
 - Unlocking has no PIN of its own. If you expose the lock to a voice assistant, require a PIN there.
 
